@@ -229,7 +229,7 @@ $reg = Invoke-RestMethod 'https://registry.npmjs.org/<pkg>' -TimeoutSec 25
 **索引② 的归档补推流程**（顺序不能颠倒，且必须先 fetch）：
 
 ```powershell
-cd D:\Project\DSH\dsh-plugin-market
+cd <repo-root>\dsh-plugin-market
 
 # 1. 解档（否则 push 报 403 / "This repository was archived so it is read-only"）
 gh api -X PATCH repos/BioAIEvolu/dsh-plugin-market -f archived=false --jq '.archived'
@@ -245,7 +245,7 @@ git log --oneline origin/main -3
 
 # 4. 追加本次版本条目（脚本模板见下），校验后提交推送
 node <追加脚本>.cjs
-node D:\Project\DSH\research\validate-market-index.mjs index.json
+node <workspace-root>\research\validate-market-index.mjs index.json
 git add index.json
 git -c user.name=BioAIEvolu -c user.email=bio@example.invalid commit -m "release: 补收 <pkg> <版本>（publishTimestamp 取自 npm time）"
 git push origin main
