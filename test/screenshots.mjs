@@ -19,21 +19,30 @@ async function bootWithCapture(page) {
   await page.addScriptTag({ path: resolve(root, 'lib/client.js') });
   return page.evaluate(() => {
     const mod = window.__registration.factory(spec => { if (spec === 'react') return window.__testReact; throw new Error('undeclared ' + spec); });
+    window.__colorScheme = 'light';
     const ctx = {
       effect(fn) { return fn(); },
+      documentPreviews: { register() { return () => {}; } },
       slots: {
         inject(_n, fn) { fn(); },
-        register(options, component) { window.__capturedComponent = component; return () => {}; },
+        register(options, component) {
+          if (options.name === 'sidebar.right.tab.document') window.__capturedComponent = component;
+          return () => {};
+        },
       },
     };
     mod.apply(ctx);
     if (!window.__capturedComponent) throw new Error('component not captured');
     window.__root = window.__testCreateRoot(document.body.appendChild(document.createElement('main')));
-    window.__render = text => window.__root.render(window.__testReact.createElement(window.__capturedComponent, {
-      content: { kind: 'text', text, pages: [], eof: true },
-      resourceAddress: 'file:demo',
-      useResource: () => ({ value: { absolutePath: 'D:/demo.md' } }),
-    }));
+    window.__render = text => {
+      window.__lastText = text;
+      window.__root.render(window.__testReact.createElement(window.__capturedComponent, {
+        content: { kind: 'text', text, pages: [], eof: true },
+        resourceAddress: 'file:demo',
+        useResource: () => ({ value: { absolutePath: 'D:/demo.md' } }),
+        useTheme: selector => selector({ active: { colorScheme: window.__colorScheme } }),
+      }));
+    };
   });
 }
 
@@ -43,6 +52,8 @@ function setDark(page) {
     document.body.style.setProperty('--dsw-alias-label-primary', '#e6edf3');
     document.body.style.setProperty('--dsw-alias-bg-layer-2', '#24282f');
     document.body.setAttribute('data-ds-dark-theme', '');
+    window.__colorScheme = 'dark';
+    window.__render(window.__lastText);
   });
 }
 function setLight(page) {
@@ -51,10 +62,17 @@ function setLight(page) {
     document.body.style.removeProperty('--dsw-alias-label-primary');
     document.body.style.removeProperty('--dsw-alias-bg-layer-2');
     document.body.removeAttribute('data-ds-dark-theme');
+    window.__colorScheme = 'light';
+    window.__render(window.__lastText);
   });
 }
 
-const demo = await readFile(resolve(root, '../dsh-md-studio-demo.md'), 'utf8');
+let demo;
+try {
+  demo = await readFile(resolve(root, '../dsh-md-studio-demo.md'), 'utf8');
+} catch {
+  demo = await readFile(resolve(root, 'docs/demo.md'), 'utf8');
+}
 const browser = await chromium.launch({ executablePath, headless: true });
 
 // ---- full-page demo, light + dark ----
@@ -86,11 +104,16 @@ await cmp.addScriptTag({ path: resolve(root, 'lib/client.js') });
 const cmpText = `## 速览\n\n${snippet}`;
 await cmp.evaluate(text => {
   const mod = window.__registration.factory(spec => { if (spec === 'react') return window.__testReact; throw new Error('x'); });
-  mod.apply({ effect(fn) { return fn(); }, slots: { inject(_n, fn) { fn(); }, register(o, c) { window.__cc = c; return () => {}; } } });
+  mod.apply({
+    effect(fn) { return fn(); },
+    documentPreviews: { register() { return () => {}; } },
+    slots: { inject(_n, fn) { fn(); }, register(options, component) { if (options.name === 'sidebar.right.tab.document') window.__cc = component; return () => {}; } },
+  });
   window.__r2 = window.__testCreateRoot(document.querySelector('#after'));
   window.__r2.render(window.__testReact.createElement(window.__cc, {
     content: { kind: 'text', text, pages: [], eof: true },
     resourceAddress: 'file:demo', useResource: () => ({ value: { absolutePath: 'D:/demo.md' } }),
+    useTheme: selector => selector({ active: { colorScheme: 'dark' } }),
   }));
 }, cmpText);
 await cmp.evaluate(() => {
@@ -120,11 +143,16 @@ await card.evaluate(() => { window.__ModuleLoader__ = { load: reg => { window.__
 await card.addScriptTag({ path: resolve(root, 'lib/client.js') });
 await card.evaluate(text => {
   const mod = window.__registration.factory(spec => { if (spec === 'react') return window.__testReact; throw new Error('x'); });
-  mod.apply({ effect(fn) { return fn(); }, slots: { inject(_n, fn) { fn(); }, register(o, c) { window.__c3 = c; return () => {}; } } });
+  mod.apply({
+    effect(fn) { return fn(); },
+    documentPreviews: { register() { return () => {}; } },
+    slots: { inject(_n, fn) { fn(); }, register(options, component) { if (options.name === 'sidebar.right.tab.document') window.__c3 = component; return () => {}; } },
+  });
   window.__r3 = window.__testCreateRoot(document.querySelector('#mini'));
   window.__r3.render(window.__testReact.createElement(window.__c3, {
     content: { kind: 'text', text, pages: [], eof: true },
     resourceAddress: 'file:demo', useResource: () => ({ value: { absolutePath: 'D:/demo.md' } }),
+    useTheme: selector => selector({ active: { colorScheme: 'dark' } }),
   }));
 }, snippet);
 await card.evaluate(() => {
