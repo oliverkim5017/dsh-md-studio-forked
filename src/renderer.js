@@ -769,7 +769,7 @@ const CHAT_STABLE_MS = 400;
 let chatSignal = null;
 
 function isInsideExcluded(el) {
-  return !!el.closest?.('.mds-diagram, [data-mds-root], .dsh-mmd, .dsh-mds-mmd, .mds-widget, .mds-math');
+  return !!el.closest?.('[data-slot="conversation.chat.markdown.fence"], .mds-diagram, [data-mds-root], .dsh-mmd, .dsh-mds-mmd, .mds-widget, .mds-math');
 }
 /** Lenient widget match: a code block whose content is an inline SVG document,
  *  regardless of fence language (models often omit it). */
@@ -815,110 +815,45 @@ function disposeChat(code) {
   if (!entry) return;
   if (entry.timer) clearTimeout(entry.timer);
   entry.disposeDiagram?.();
-  entry.removeWidgetAbort?.();
   entry.widgetController?.abort();
-  // Put the original pre back before removing the wrapper, so React-owned
-  // DOM stays where the framework placed it.
+  // Put the React-owned source block back before removing the wrapper, so the
+  // framework keeps its own DOM. DSH 0.3 wraps the pre in .md-code-block.
   if (entry.wrapper && entry.wrapper.isConnected) {
-    const pre = entry.wrapper.querySelector(':scope > pre');
-    if (pre) entry.wrapper.before(pre);
+    const block = entry.sourceBlock;
+    if (block && block.isConnected) {
+      entry.wrapper.before(block);
+      block.hidden = false;
+    }
     entry.wrapper.remove();
   }
   chatEntries.delete(code);
 }
+
+function sourceBlockOf(code) {
+  return code.closest?.('.md-code-block') || code.closest?.('pre') || null;
+}
+
 /** Build a themed widget card for a model-authored SVG (chat side). */
-function widgetCardFromCode(code, dark) {
-  const pre = code.closest('pre');
-  if (!pre) return null;
-  const source = (code.textContent || '').trim();
-  const clean = DOMPurify.sanitize(source, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'foreignObject'] });
-  if (!/<svg[\s>]/i.test(clean)) return null;
-  const title = (clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/[<>&]/g, '').trim().slice(0, 80);
-  const card = document.createElement('section'); card.className = 'mds-widget'; card.dataset.state = 'ok';
-  const bar = document.createElement('div'); bar.className = 'mds-widget-title'; bar.textContent = title || '图表';
-  const body = document.createElement('div'); body.className = 'mds-widget-body'; body.innerHTML = clean;
-  const svg = body.querySelector('svg');
-  pre.before(card); pre.hidden = true; card.append(bar, body, pre);
-  if (svg) { prepareSvg(svg); ensureSvgTextContrast(svg); }
+function widgetCardFromCode(code, sourceBlock) {
   const entry = chatEntries.get(code);
-  if (svg && entry) {
-    entry.widgetController = new AbortController();
-    const ownerSignal = chatSignal.signal;
-    const abortWidget = () => entry.widgetController?.abort();
-    ownerSignal.addEventListener('abort', abortWidget, { once: true });
-    entry.removeWidgetAbort = () => ownerSignal.removeEventListener('abort', abortWidget);
-    addWidgetControls(bar, svg, entry.widgetController.signal);
-  }
-  diagnostics.widgets++;
+  const source = (code.textContent || '').trim();
+  const controller = new AbortController();
+  if (entry) entry.widgetController = controller;
+  const card = createSvgWidgetCard(source, { ownerSignal: controller.signal });
+  if (!card) return null;
+  sourceBlock.before(card);
+  sourceBlock.hidden = true;
+  card.append(sourceBlock);
+  ensureSvgTextContrast(card.querySelector('.mds-widget-body svg'));
   return card;
 }
 
 /** Build a math formula card for chat-side code blocks. */
-function mathCardFromCode(code, dark) {
-  const pre = code.closest('pre');
-  if (!pre) return null;
-  const source = (code.textContent || '').trim();
-  const card = document.createElement('section');
-  card.className = 'mds-math';
-  card.dataset.state = 'ok';
-  const bar = document.createElement('div');
-  bar.className = 'mds-toolbar';
-  const label = document.createElement('span');
-  label.className = 'mds-badge';
-  label.textContent = '公式';
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.textContent = '源码';
-  toggle.setAttribute('aria-pressed', 'false');
-  const pane = document.createElement('div');
-  pane.className = 'mds-math-pane';
-  const errorPane = document.createElement('pre');
-  errorPane.className = 'mds-math-error';
-  errorPane.hidden = true;
-  errorPane.textContent = source;
-
-  // Try KaTeX render. On failure, degrade to raw TeX source (no red error markup).
-  let html = null;
-  let isBlock = /^\$\$|^\\\(|^\\\[|^\\begin/.test(source);
-  try {
-    let tex = source;
-    if (/^\$\$([\s\S]*)\$\$$/.test(tex)) tex = tex.replace(/^\$\$([\s\S]*)\$\$$/, '$1').trim();
-    else if (/^\\\(([\s\S]*)\\\)$/.test(tex)) tex = tex.replace(/^\\\(([\s\S]*)\\\)$/, '$1').trim();
-    else if (/^\\\[([\s\S]*)\\\]$/.test(tex)) tex = tex.replace(/^\\\[([\s\S]*)\\\]$/, '$1').trim();
-    else if (/^\$([^$\n]+)\$$/.test(tex)) tex = tex.replace(/^\$([^$\n]+)\$$/, '$1').trim();
-    html = katex.renderToString(tex, { displayMode: isBlock, throwOnError: true, trust: false, strict: 'warn', maxExpand: 1000 });
-  } catch { html = null; }
-
-  if (html) {
-    pane.innerHTML = html;
-    card.dataset.state = 'ok';
-  } else {
-    pane.hidden = true;
-    errorPane.hidden = false;
-    card.dataset.state = 'error';
-  }
-
-  toggle.addEventListener('click', () => {
-    const showing = toggle.getAttribute('aria-pressed') === 'true';
-    if (showing) {
-      pane.hidden = false;
-      errorPane.hidden = true;
-      toggle.textContent = '源码';
-      toggle.setAttribute('aria-pressed', 'false');
-    } else {
-      pane.hidden = true;
-      errorPane.hidden = false;
-      errorPane.textContent = source;
-      toggle.textContent = '公式';
-      toggle.setAttribute('aria-pressed', 'true');
-    }
-  });
-
-  bar.append(label, toggle);
-  pre.before(card);
-  card.append(bar, pane, errorPane, pre);
-  pre.hidden = true;
-  diagnostics.widgets++;
+function mathCardFromCode(code, sourceBlock) {
+  const card = createMathCard(code.textContent || '', chatSignal?.signal);
+  sourceBlock.before(card);
+  sourceBlock.hidden = true;
+  card.append(sourceBlock);
   return card;
 }
 
@@ -933,13 +868,14 @@ export function watchMermaid(target, { getDark = () => false } = {}) {
       entry.timer = null;
       if (!code.isConnected || isInsideExcluded(code)) { disposeChat(code); return; }
       if (entry.wrapper) return;
-      const pre = code.closest('pre');
-      if (!pre) return;
+      const block = sourceBlockOf(code);
+      if (!block) return;
+      entry.sourceBlock = block;
       const source = (code.textContent || '').trim();
-      if (isSvgSource(source)) { entry.wrapper = widgetCardFromCode(code, getDark()); if (entry.wrapper) return; }
-      if (isMathCodeBlock(code)) { entry.wrapper = mathCardFromCode(code, getDark()); if (entry.wrapper) return; }
+      if (isSvgSource(source)) { entry.wrapper = widgetCardFromCode(code, block); if (entry.wrapper) return; }
+      if (isMathCodeBlock(code)) { entry.wrapper = mathCardFromCode(code, block); if (entry.wrapper) return; }
       if (!isMermaidCodeBlock(code)) { disposeChat(code); return; }
-      const diagram = diagramCard(pre, getDark(), chatSignal.signal);
+      const diagram = diagramCard(block, getDark(), chatSignal.signal);
       entry.wrapper = diagram.card;
       entry.renderPromise = diagram.done;
       entry.disposeDiagram = diagram.dispose;
@@ -956,23 +892,15 @@ export function watchMermaid(target, { getDark = () => false } = {}) {
           else if (n.matches?.('code')) seen.add(n);
           else if (n.querySelectorAll) n.querySelectorAll('pre > code').forEach((c) => seen.add(c));
         }
-        for (const n of m.removedNodes) {
-          if (n.nodeType !== Node.ELEMENT_NODE) continue;
-          n.querySelectorAll?.('.mds-diagram, .mds-widget').forEach(card => {
-            const pre = card.querySelector(':scope > pre');
-            const code = pre?.querySelector(':scope > code');
-            if (code && !code.isConnected) disposeChat(code);
-          });
-        }
       } else if (m.type === 'characterData') {
         const t = m.target.parentElement;
         const code = t && (t.matches?.('code') ? t : t.closest?.('code'));
         if (code) seen.add(code);
       }
     }
-    // GC entries whose card left the DOM (message unmounted / list virtualization)
+    // GC entries whose card or React-owned source block left the DOM.
     for (const [code, entry] of chatEntries) {
-      if (entry.wrapper && !entry.wrapper.isConnected) disposeChat(code);
+      if (entry.wrapper && (!entry.wrapper.isConnected || !entry.sourceBlock?.isConnected)) disposeChat(code);
     }
     for (const code of seen) {
       if (!code.isConnected) continue;
@@ -993,6 +921,7 @@ export function watchMermaid(target, { getDark = () => false } = {}) {
   });
   observer.observe(target, { childList: true, subtree: true, characterData: true });
   target.querySelectorAll('pre > code').forEach(code => {
+    if (isInsideExcluded(code)) return;
     if (isMermaidCodeBlock(code) || isSvgSource(code.textContent) || isMathCodeBlock(code)) schedule(code);
   });
   const rebuildAll = () => {

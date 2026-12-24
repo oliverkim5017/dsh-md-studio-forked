@@ -78,9 +78,26 @@ const registration = await page.evaluate(() => {
   window.__chat = document.createElement('div');
   window.__chat.id = 'initial-chat';
   window.__chat.style.width = '420px';
-  const preexisting = document.createElement('div');
-  preexisting.innerHTML = '<pre><code>flowchart LR\n A[挂载前已存在] --> B[也会被渲染]</code></pre>';
-  window.__chat.appendChild(preexisting);
+  window.__appendChatBlock = (parent, text, lang) => {
+    const block = document.createElement('div');
+    block.className = 'md-code-block';
+    const banner = document.createElement('div');
+    banner.className = 'banner';
+    banner.textContent = lang || '';
+    const content = document.createElement('div');
+    content.setAttribute('data-code-block-content', '');
+    const pre = document.createElement('pre');
+    pre.className = 'plain';
+    const code = document.createElement('code');
+    code.textContent = text;
+    if (lang) code.className = 'language-' + lang;
+    pre.append(code);
+    content.append(pre);
+    block.append(banner, content);
+    parent.appendChild(block);
+    return block;
+  };
+  window.__appendChatBlock(window.__chat, 'flowchart LR\n A[挂载前已存在] --> B[也会被渲染]');
   document.body.appendChild(window.__chat);
   const ctx = {
     get(name) { return name === 'sidebarRight' ? { openResource: url => { window.__opened = url; } } : undefined; },
@@ -295,19 +312,27 @@ await page.evaluate(() => {
   document.body.appendChild(window.__chat);
 });
 await page.evaluate(() => {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<pre><code>flowchart LR\n    X[聊天图表] --> Y[渲染成功]\n</code></pre>';
-  window.__chat.appendChild(wrap);
+  window.__appendChatBlock(window.__chat, 'flowchart LR\n    X[聊天图表] --> Y[渲染成功]\n');
 });
 await page.waitForSelector('#chat-simulator .mds-diagram[data-state="ok"] svg', { timeout: 60000 });
 assert.ok((await page.locator('#chat-simulator .mds-diagram svg').textContent()).replace(/\s+/g, '').includes('聊天图表'), 'chat diagram must render with its labels');
 // No double-rendering: the document-preview root must keep exactly its own 4 cards.
 assert.equal(await page.locator('[data-mds-root] .mds-diagram').count(), 4, 'document preview must not be re-carded by the chat watcher');
+// Labeled fences live inside the chat hoc slot: the observer must not touch them.
+await page.evaluate(() => {
+  const slot = document.createElement('div');
+  slot.id = 'labeled-fence-slot';
+  slot.setAttribute('data-slot', 'conversation.chat.markdown.fence');
+  window.__chat.appendChild(slot);
+  window.__labeledBlock = window.__appendChatBlock(slot, 'flowchart LR\n X[Slot] --> Y[ShouldNotRender]');
+});
+await page.waitForTimeout(900);
+assert.equal(await page.locator('#labeled-fence-slot .mds-diagram').count(), 0, 'observer must ignore hoc-managed labeled fences');
+assert.equal(await page.evaluate(() => window.__labeledBlock.hidden), false, 'labeled fence source block must stay visible to the hoc layer');
 // Streaming: text settles after rapid updates -> exactly one card with the final content.
 await page.evaluate(() => {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<pre><code>flowchart TD</code></pre>';
-  window.__chat.appendChild(wrap);
+  const wrap = window.__appendChatBlock(window.__chat, 'flowchart TD');
+  window.__streamingBlock = wrap;
   const code = wrap.querySelector('code');
   code.textContent = 'flowchart TD\n A[第一] --> B';
   setTimeout(() => { code.textContent = 'flowchart TD\n A[第一] --> B[第二] --> C[流式完成]'; }, 120);
@@ -319,23 +344,22 @@ await page.waitForFunction(() => {
 }, { timeout: 60000 });
 assert.ok((await page.locator('#chat-simulator .mds-diagram svg').last().textContent()).replace(/\s+/g, '').includes('稳定输出'), 'streamed chat diagram must show final content');
 assert.equal(await page.locator('#chat-simulator .mds-diagram').count(), 2, 'streaming must produce exactly one card per block');
+assert.equal(await page.evaluate(() => window.__streamingBlock.hidden && !!window.__streamingBlock.closest('.mds-diagram')), true, 'streamed card owns the hidden md-code-block wrapper');
 // v1.3.2 regression: a bare SVG block (NO fence language) must render as a widget card.
-await page.evaluate(() => {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<pre><code>' +
-    '&lt;svg viewBox="0 0 1400 80" width="100%" font-family="system-ui,sans-serif"&gt;\n' +
-    '  &lt;title&gt;架构总览&lt;/title&gt;\n' +
-    '  &lt;rect x="10" y="20" rx="8" width="120" height="40" fill="#3B82F6"/&gt;\n' +
-    '  &lt;text x="70" y="46" text-anchor="middle" fill="#fff" font-size="13"&gt;前端&lt;/text&gt;\n' +
-    '  &lt;rect x="1270" y="20" rx="8" width="120" height="40" fill="#8B5CF6"/&gt;\n' +
-    '  &lt;text x="1330" y="46" text-anchor="middle" fill="#fff" font-size="13"&gt;后端&lt;/text&gt;\n' +
-    '&lt;/svg&gt;' +
-    '</code></pre>';
-  window.__chat.appendChild(wrap);
-});
+const bareChatSvg = [
+  '<svg viewBox="0 0 1400 80" width="100%" font-family="system-ui,sans-serif">',
+  '  <title>架构总览</title>',
+  '  <rect x="10" y="20" rx="8" width="120" height="40" fill="#3B82F6"/>',
+  '  <text x="70" y="46" text-anchor="middle" fill="#fff" font-size="13">前端</text>',
+  '  <rect x="1270" y="20" rx="8" width="120" height="40" fill="#8B5CF6"/>',
+  '  <text x="1330" y="46" text-anchor="middle" fill="#fff" font-size="13">后端</text>',
+  '</svg>',
+].join('\n');
+await page.evaluate(([source]) => { window.__svgBlock = window.__appendChatBlock(window.__chat, source); }, [bareChatSvg]);
 await page.waitForSelector('#chat-simulator .mds-widget .mds-widget-body svg', { timeout: 60000 });
 assert.ok(await page.locator('#chat-simulator .mds-widget-title:has-text("架构总览")').count(), 'bare SVG block must become a widget card with its <title>');
 assert.equal(await page.locator('#chat-simulator .mds-widget script, #chat-simulator .mds-widget foreignObject').count(), 0, 'widget card must stay sanitized');
+assert.equal(await page.evaluate(() => window.__svgBlock.hidden && !!window.__svgBlock.closest('.mds-widget')), true, 'widget card owns the hidden md-code-block wrapper (banner must not remain outside)');
 const chatWidget = page.locator('#chat-simulator .mds-widget');
 const chatSvg = chatWidget.locator('svg');
 const naturalWidth = await chatSvg.evaluate(svg => svg.getBoundingClientRect().width);
@@ -354,18 +378,14 @@ await page.locator('dialog.mds-fullscreen').getByRole('button', { name: '放大'
 await page.locator('dialog.mds-fullscreen').getByRole('button', { name: '关闭' }).click();
 // v1.3.8: chat-side math formula rendering.
 await page.evaluate(() => {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<pre><code>$$e^{i\\pi}+1=0$$</code></pre>';
-  window.__chat.appendChild(wrap);
+  window.__appendChatBlock(window.__chat, '$$e^{i\\pi}+1=0$$');
 });
 await page.waitForSelector('#chat-simulator .mds-math .katex', { timeout: 60000 });
 assert.equal(await page.locator('#chat-simulator .mds-math').count(), 1, 'block math $$ must render as a math card');
 assert.ok((await page.locator('#chat-simulator .mds-math .katex').first().textContent()).includes('e'), 'KaTeX must render the formula content');
 // Inline math $...$
 await page.evaluate(() => {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<pre><code>$E=mc^2$</code></pre>';
-  window.__chat.appendChild(wrap);
+  window.__appendChatBlock(window.__chat, '$E=mc^2$');
 });
 // Wait for the second math card to appear (not just any .katex)
 await page.waitForFunction(() => document.querySelectorAll('#chat-simulator .mds-math').length >= 2, { timeout: 60000 });
@@ -373,17 +393,13 @@ assert.equal(await page.locator('#chat-simulator .mds-math').count(), 2, 'inline
 assert.ok((await page.locator('#chat-simulator .mds-math').nth(1).locator('.katex').textContent()).includes('E'), 'KaTeX must render the inline formula content');
 // Anti-misjudge: price text must NOT render as math
 await page.evaluate(() => {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<pre><code>The price is $5, and $10 for two</code></pre>';
-  window.__chat.appendChild(wrap);
+  window.__appendChatBlock(window.__chat, 'The price is $5, and $10 for two');
 });
 await page.waitForTimeout(1200);
 assert.equal(await page.locator('#chat-simulator .mds-math').count(), 2, 'price text must NOT render as math (anti-misjudge)');
 // Anti-misjudge: shell variable must NOT render as math
 await page.evaluate(() => {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<pre><code>echo $HOME and ${PATH}</code></pre>';
-  window.__chat.appendChild(wrap);
+  window.__appendChatBlock(window.__chat, 'echo $HOME and ${PATH}');
 });
 await page.waitForTimeout(1200);
 assert.equal(await page.locator('#chat-simulator .mds-math').count(), 2, 'shell variables must NOT render as math (anti-misjudge)');
@@ -394,13 +410,19 @@ await page.locator('#chat-simulator .mds-math').first().getByRole('button', { na
 assert.ok(await page.locator('#chat-simulator .mds-math').first().locator('.mds-math-pane').isVisible(), 'toggle back must show rendered formula');
 // Non-diagram code blocks must remain untouched by the watcher.
 await page.evaluate(() => {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<pre><code>const x = 1;\nconsole.log(x);</code></pre>';
-  window.__chat.appendChild(wrap);
+  window.__appendChatBlock(window.__chat, 'const x = 1;\nconsole.log(x);');
 });
 await page.waitForTimeout(1200);
 assert.equal(await page.locator('#chat-simulator .mds-widget').count(), 1, 'plain code must not become a widget');
 assert.equal(await page.locator('#chat-simulator pre:not([hidden])').filter({ hasText: 'const x = 1' }).count(), 1, 'plain code block stays visible');
+// GC: when React removes the source block, its card leaves with it.
+await page.evaluate(() => {
+  window.__gcBlock = window.__appendChatBlock(window.__chat, '<svg viewBox="0 0 20 20" width="100%"><title>GC 测试</title><rect x="1" y="1" width="18" height="18" fill="#10B981"/></svg>');
+});
+await page.waitForFunction(() => window.__gcBlock.closest('.mds-widget')?.querySelector('.mds-widget-label')?.textContent.includes('GC 测试'), { timeout: 60000 });
+assert.equal(await page.locator('#chat-simulator .mds-widget').count(), 2, 'GC widget renders alongside the existing widget');
+await page.evaluate(() => window.__gcBlock.remove());
+await page.waitForFunction(() => document.querySelectorAll('#chat-simulator .mds-widget').length === 1, { timeout: 30000 });
 // Theme flip: chat cards re-render and stay ok (light -> back to dark).
 await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
 await page.waitForFunction(() => document.querySelectorAll('#chat-simulator .mds-diagram[data-state="ok"] svg').length === 2);
