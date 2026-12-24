@@ -1,6 +1,6 @@
 # dsh-md-studio — DSH 0.3.0-rc.4 Compatibility Design
 
-- **Status**: DRAFT
+- **Status**: APPROVED
 - **Date**: 2026-12-24
 - **Author**: lead (AI) for the fork owner
 - **Spec path**: `docs/superpowers/specs/2026-12-24-dsh-0-3-0-rc-4-compatibility-design.md`
@@ -492,8 +492,8 @@ APPROVED; this section records the user's approval words written **after
 reading this file** (pointing to this file or version); it is not the request
 text, not "just finish it", and not a parent agent's relay.
 
-- **Date**:
-- **Approval target**:
-- **User's exact words**:
-- **Approval scope**:
-- **Plan SHA-256**:
+- **Date**: 2026-12-24
+- **Approval target**: `docs/superpowers/specs/2026-12-24-dsh-0-3-0-rc-4-compatibility-design.md`, DRAFT version reviewed as commit `36c9a08`
+- **User's exact words**: "approve."
+- **Approval scope**: G1 approval of the design to port `dsh-md-studio` to DSH 0.3.0-rc.4 as specified; the execution plan still requires separate G2 approval
+- **Plan SHA-256**: pending G2 plan approval
