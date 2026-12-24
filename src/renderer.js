@@ -495,18 +495,24 @@ const THEME_DARK = {
   git0: VIVID[0], git1: VIVID[1], git2: VIVID[2], git3: VIVID[3], git4: VIVID[4], git5: VIVID[5], git6: VIVID[6], git7: VIVID[7],
   cScale0: VIVID[0], cScale1: VIVID[1], cScale2: VIVID[2], cScale3: VIVID[3], cScale4: VIVID[4], cScale5: VIVID[5], cScale6: VIVID[6], cScale7: VIVID[7], cScale8: VIVID[8], cScale9: VIVID[9], cScale10: VIVID[10], cScale11: VIVID[11],
 };
-function diagramCard(pre, dark, ownerSignal) {
+export function createMermaidCard(source, dark, ownerSignal, sourceNode) {
   const controller = new AbortController();
   const { signal } = controller;
-  ownerSignal.addEventListener('abort', () => controller.abort(), { once: true, signal });
-  if (ownerSignal.aborted) controller.abort();
-  const source = pre.textContent;
+  ownerSignal?.addEventListener('abort', () => controller.abort(), { once: true, signal });
+  if (ownerSignal?.aborted) controller.abort();
+  const pre = sourceNode || document.createElement('pre');
+  if (!sourceNode) {
+    pre.className = 'mds-diagram-source';
+    pre.textContent = source;
+  }
   const card = document.createElement('section'); card.className = 'mds-diagram'; card.dataset.state = 'loading';
   const toolbar = document.createElement('div'); toolbar.className = 'mds-toolbar';
   const label = document.createElement('span'); label.textContent = 'Mermaid'; label.className = 'mds-badge';
   const pane = document.createElement('div'); pane.className = 'mds-diagram-pane'; pane.textContent = '正在绘制图表…';
   const error = document.createElement('div'); error.className = 'mds-error'; error.hidden = true;
-  pre.before(card); pre.hidden = true; card.append(toolbar, error, pane, pre);
+  if (sourceNode) sourceNode.before(card);
+  pre.hidden = true;
+  card.append(toolbar, error, pane, pre);
   const graph = button('图形', () => { pane.hidden = false; pre.hidden = true; graph.setAttribute('aria-pressed', 'true'); code.setAttribute('aria-pressed', 'false'); }, signal);
   const code = button('源码', () => { pane.hidden = true; pre.hidden = false; graph.setAttribute('aria-pressed', 'false'); code.setAttribute('aria-pressed', 'true'); }, signal);
   graph.setAttribute('aria-pressed', 'true'); code.setAttribute('aria-pressed', 'false');
@@ -569,6 +575,106 @@ function diagramCard(pre, dark, ownerSignal) {
   });
   return { card, done: queue, dispose: () => controller.abort() };
 }
+function diagramCard(pre, dark, ownerSignal) {
+  return createMermaidCard(pre.textContent, dark, ownerSignal, pre);
+}
+
+/** Build a themed SVG widget card detached from the DOM (chat hoc layer / observer). */
+export function createSvgWidgetCard(source, { title = '', ownerSignal } = {}) {
+  const raw = String(source || '').trim();
+  const clean = DOMPurify.sanitize(raw, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'foreignObject'],
+  });
+  if (!/<svg[\s>]/i.test(clean)) return null;
+  const autoTitle = (clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/[<>&]/g, '').trim().slice(0, 80);
+  const card = document.createElement('section');
+  card.className = 'mds-widget';
+  card.dataset.state = 'ok';
+  const bar = document.createElement('div');
+  bar.className = 'mds-widget-title';
+  const label = document.createElement('span');
+  label.className = 'mds-widget-label';
+  label.textContent = String(title || '').trim() || autoTitle || '图表';
+  bar.append(label);
+  const body = document.createElement('div');
+  body.className = 'mds-widget-body';
+  body.innerHTML = clean;
+  const svg = body.querySelector('svg');
+  card.append(bar, body);
+  if (svg) {
+    prepareSvg(svg);
+    const signal = ownerSignal || new AbortController().signal;
+    addWidgetControls(bar, svg, signal);
+    ensureSvgTextContrast(svg);
+  }
+  diagnostics.widgets++;
+  return card;
+}
+
+/** Build a KaTeX (or source-fallback) math card detached from the DOM. */
+export function createMathCard(source, ownerSignal) {
+  const text = String(source || '').trim();
+  const card = document.createElement('section');
+  card.className = 'mds-math';
+  card.dataset.state = 'ok';
+  const bar = document.createElement('div');
+  bar.className = 'mds-toolbar';
+  const label = document.createElement('span');
+  label.className = 'mds-badge';
+  label.textContent = '公式';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.textContent = '源码';
+  toggle.setAttribute('aria-pressed', 'false');
+  const pane = document.createElement('div');
+  pane.className = 'mds-math-pane';
+  const errorPane = document.createElement('pre');
+  errorPane.className = 'mds-math-error';
+  errorPane.hidden = true;
+  errorPane.textContent = text;
+
+  let html = null;
+  const isBlock = /^\$\$|^\\\(|^\\\[|^\\begin/.test(text);
+  try {
+    let tex = text;
+    if (/^\$\$([\s\S]*)\$\$$/.test(tex)) tex = tex.replace(/^\$\$([\s\S]*)\$\$$/, '$1').trim();
+    else if (/^\\\(([\s\S]*)\\\)$/.test(tex)) tex = tex.replace(/^\\\(([\s\S]*)\\\)$/, '$1').trim();
+    else if (/^\\\[([\s\S]*)\\\]$/.test(tex)) tex = tex.replace(/^\\\[([\s\S]*)\\\]$/, '$1').trim();
+    else if (/^\$([^$\n]+)\$$/.test(tex)) tex = tex.replace(/^\$([^$\n]+)\$$/, '$1').trim();
+    html = katex.renderToString(tex, { displayMode: isBlock, throwOnError: true, trust: false, strict: 'warn', maxExpand: 1000 });
+  } catch { html = null; }
+
+  if (html) {
+    pane.innerHTML = html;
+  } else {
+    pane.hidden = true;
+    errorPane.hidden = false;
+    card.dataset.state = 'error';
+  }
+
+  toggle.addEventListener('click', () => {
+    const showing = toggle.getAttribute('aria-pressed') === 'true';
+    if (showing) {
+      pane.hidden = false;
+      errorPane.hidden = true;
+      toggle.textContent = '源码';
+      toggle.setAttribute('aria-pressed', 'false');
+    } else {
+      pane.hidden = true;
+      errorPane.hidden = false;
+      errorPane.textContent = text;
+      toggle.textContent = '公式';
+      toggle.setAttribute('aria-pressed', 'true');
+    }
+  });
+
+  bar.append(label, toggle);
+  card.append(bar, pane, errorPane);
+  diagnostics.widgets++;
+  return card;
+}
+
 export function mountMarkdown(root, text, { documentPath, dark = false, openFile, resourceAddress } = {}) {
   const controller = new AbortController(); const { signal } = controller;
   root.classList.add('mds-document'); root.dataset.mdsVersion = diagnostics.version;

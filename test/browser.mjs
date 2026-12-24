@@ -70,6 +70,7 @@ await page.evaluate(() => {
 await page.addScriptTag({path: resolve(root, 'lib/client.js')});
 const registration = await page.evaluate(() => {
   const mod = window.__registration.factory(spec => { if (spec === 'react') return window.__testReact; throw new Error('Undeclared module '+spec); });
+  window.__mod = mod;
   window.__effects = [];
   window.__docDefinitions = [];
   window.__slotRegs = [];
@@ -120,6 +121,73 @@ assert.deepEqual(docDefinitions, [{
 assert.equal(registration.options.name, 'sidebar.right.tab.document');
 assert.equal(registration.options.key, 'dsh-md-studio/markdown');
 assert.equal(await page.evaluate(() => window.__slotRegs.some(r => r.options.key === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown')), false, 'must not shadow the builtin markdown key');
+
+// --- v1.4: language-tagged chat fences use the official hoc slot ---
+const fenceRegistrations = await page.evaluate(() => window.__slotRegs
+  .filter(r => r.options.name === 'conversation.chat.markdown.fence')
+  .map(r => ({ ...r.options })));
+assert.equal(fenceRegistrations.length, 6, 'expected five exact language layers plus one wildcard');
+assert.deepEqual(fenceRegistrations.map(f => f.id), Array(6).fill('dsh-md-studio/fence'));
+assert.deepEqual(new Set(fenceRegistrations.filter(f => f.key !== undefined).map(f => f.key)), new Set(['mermaid', 'mmd', 'mermaidjs', 'latex', 'tex']));
+assert.equal(fenceRegistrations.filter(f => f.key === undefined).length, 1);
+
+await page.evaluate(() => {
+  window.__fenceHost = document.createElement('div');
+  window.__fenceHost.id = 'fence-test';
+  document.body.appendChild(window.__fenceHost);
+  window.__fenceRoot = window.__testCreateRoot(window.__fenceHost);
+  window.__renderFence = (props) => window.__fenceRoot.render(window.__testReact.createElement(window.__mod.MarkdownFenceLayer, {
+    children: window.__testReact.createElement('span', { id: 'fence-fallback' }, 'fallback'),
+    useTheme: selector => selector({ active: { colorScheme: window.__colorScheme } }),
+    ...props,
+  }));
+});
+
+// Streaming: never convert a partially streamed fence; show DSH's fallback children.
+await page.evaluate(() => window.__renderFence({ lang: 'mermaid', streaming: true, code: 'flowchart LR\n A[Streaming] --> B' }));
+await page.waitForSelector('#fence-test #fence-fallback');
+assert.equal(await page.locator('#fence-test #fence-fallback').isVisible(), true);
+assert.equal(await page.locator('#fence-test .mds-diagram').count(), 0, 'streaming fence must stay a code block');
+
+// Settled Mermaid: renders the Markdown Studio card in the hoc layer.
+await page.evaluate(() => window.__renderFence({ lang: 'mermaid', streaming: false, code: 'flowchart LR\n A[Streaming] --> B[渲染HOC]' }));
+await page.waitForSelector('#fence-test .mds-chat-fence .mds-diagram[data-state="ok"] svg', { timeout: 60000 });
+assert.ok((await page.locator('#fence-test .mds-diagram svg').textContent()).replace(/\s+/g, '').includes('渲染HOC'));
+
+// latex/tex aliases keep the plugin's math card.
+await page.evaluate(() => window.__renderFence({ lang: 'latex', streaming: false, code: '$$e^{i\\pi}+1=0$$' }));
+await page.waitForSelector('#fence-test .mds-chat-fence .mds-math .katex', { timeout: 60000 });
+await page.evaluate(() => window.__renderFence({ lang: 'tex', streaming: false, code: '\\begin{align}a^2+b^2&=c^2\\end{align}' }));
+await page.waitForFunction(() => document.querySelector('#fence-test .mds-chat-fence .mds-math')?.textContent.includes('b'));
+
+// Wildcard: language-tagged SVG documents (mds-diagram, svg, or even js) become widgets.
+const svgWidgetSource = '<svg viewBox="0 0 120 40" width="100%"><title>inner</title><rect x="1" y="1" width="118" height="38" fill="#3B82F6"/><text x="60" y="25" text-anchor="middle" fill="#fff">HOC</text></svg>';
+await page.evaluate(([code]) => window.__renderFence({ lang: 'mds-diagram', meta: 'HOC 标题', streaming: false, code }), [svgWidgetSource]);
+await page.waitForFunction(() => document.querySelector('#fence-test .mds-chat-fence .mds-widget-title')?.textContent.includes('HOC 标题'));
+assert.ok(await page.locator('#fence-test .mds-chat-fence .mds-widget-body svg').count(), 'mds-diagram HOC widget must render');
+assert.equal(await page.locator('#fence-test .mds-widget script, #fence-test .mds-widget foreignObject').count(), 0, 'HOC widget must stay sanitized');
+await page.evaluate(([code]) => window.__renderFence({ lang: 'svg', streaming: false, code }), [svgWidgetSource]);
+await page.waitForFunction(() => document.querySelector('#fence-test .mds-chat-fence .mds-widget-label')?.textContent.trim() === 'inner');
+await page.evaluate(([code]) => window.__renderFence({ lang: 'js', streaming: false, code }), [svgWidgetSource]);
+await page.waitForFunction(() => document.querySelector('#fence-test .mds-chat-fence .mds-widget-label')?.textContent.trim() === 'inner');
+
+// Pass-through: plain code, DSH's builtin math, and diff keep their children.
+for (const props of [
+  { lang: 'js', streaming: false, code: 'const x = 1;' },
+  { lang: 'math', streaming: false, code: 'x^2' },
+  { lang: 'diff', streaming: false, code: '--- a\n+++ b' },
+]) {
+  await page.evaluate(p => window.__renderFence(p), props);
+  await page.waitForFunction(() => document.querySelector('#fence-test #fence-fallback'));
+  assert.equal(await page.locator('#fence-test .mds-chat-fence').count(), 0, `${props.lang} must pass through`);
+}
+
+// Theme prop changes rebuild the chat card without any DOM theme mutation.
+const hocDiagramsBeforeDark = await page.evaluate(() => window.__dshMdStudio.diagrams);
+await page.evaluate(() => { window.__colorScheme = 'dark'; window.__renderFence({ lang: 'mermaid', streaming: false, code: 'flowchart LR\n A[Theme] --> B[Dark]' }); });
+await page.waitForFunction(n => window.__dshMdStudio.diagrams >= n + 1 && document.querySelector('#fence-test .mds-diagram[data-state="ok"] svg'), hocDiagramsBeforeDark);
+await page.evaluate(() => { window.__colorScheme = 'light'; window.__renderFence({ lang: 'mermaid', streaming: false, code: 'flowchart LR\n A[Theme] --> B[Light]' }); });
+await page.waitForFunction(n => window.__dshMdStudio.diagrams >= n + 2 && document.querySelector('#fence-test .mds-diagram[data-state="ok"] svg'), hocDiagramsBeforeDark);
 const sample = `# 原生右侧 Markdown 预览验证\n\n[相对链接](docs/other.md#L2)\n\n| 项目 | 状态 |\n|---|---|\n| 离线图表 | 是 |\n\n- [x] 已完成\n- [ ] 待完成\n\n脚注示例[^one]\n\n[^one]: 说明正文\n\n质能关系 $E=mc^2$。\n\n$$\ne^{i\\pi}+1=0\n$$\n\n\`\`\`js\nconst answer = 42;\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n A[打开文件] --> B[右侧预览] --> C[本地渲染]\n\`\`\`\n\n\`\`\`mermaid\nsequenceDiagram\n 用户->>DSH: 打开 Markdown\n DSH-->>用户: 显示图表\n\`\`\`\n\n\`\`\`mermaid\ngantt\n title 验证计划\n dateFormat YYYY-MM-DD\n section 验证\n 渲染 :done, a1, 2026-10-08, 1d\n\`\`\`\n\n\`\`\`mermaid\npie title 能力\n "文档" : 60\n "图表" : 40\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n W2[Codex / Claude Code / KimiCode / OpenCode (ACP)] --> W1[DSH Native]\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n A[事实层<br/>每次唤醒采样] --> B[分类层<br/>TcpFailed 只留"关联在+拒连/超时"]\n\`\`\`\n`;
 await page.evaluate(text => window.__render(text), sample);
 await page.waitForSelector('.mds-document[data-state="ready"]', {timeout:60000});
@@ -416,7 +484,12 @@ await page.evaluate(() => window.__chat.remove());
 await page.waitForFunction(() => !document.getElementById('chat-simulator'));
 assert.ok((await page.locator('.mds-diagram').count()) < chatCardsBefore, 'chat cards must be disposed with their container');
 const status = await page.evaluate(() => ({...window.__dshMdStudio}));
-await page.evaluate(() => { window.__root.unmount(); window.__effects.reverse().forEach(d=>d?.()); });
+await page.evaluate(() => {
+  window.__root.unmount();
+  window.__fenceRoot?.unmount();
+  window.__fenceHost?.remove();
+  window.__effects.reverse().forEach(d=>d?.());
+});
 assert.equal(await page.locator('style[data-plugin="dsh-md-studio"]').count(), 0);
 assert.equal(await page.evaluate(() => window.__docDefinitions.length), 0, 'document preview definition must be disposed');
 assert.equal(await page.evaluate(() => window.__slotRegs.some(r => r.options.name === 'sidebar.right.tab.document')), false, 'document preview body must be disposed');

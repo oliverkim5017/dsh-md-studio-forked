@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { mountMarkdown, diagnostics, watchMermaid } from './renderer.js';
+import {
+  mountMarkdown, diagnostics, watchMermaid,
+  createMermaidCard, createSvgWidgetCard, createMathCard, ensureSvgTextContrast,
+} from './renderer.js';
 import css from './style.css';
 import katexCss from 'katex/dist/katex.min.css';
 import highlightCss from 'highlight.js/styles/github-dark.css';
@@ -7,6 +10,8 @@ import highlightCss from 'highlight.js/styles/github-dark.css';
 export const name = 'dsh-md-studio';
 export const inject = ['slots', 'documentPreviews', 'theme'];
 export const MD_STUDIO_MARKDOWN_ID = 'dsh-md-studio/markdown';
+const FENCE_HOC_ID = 'dsh-md-studio/fence';
+const FENCE_KEYS = ['mermaid', 'mmd', 'mermaidjs', 'latex', 'tex'];
 
 function darkMode() { return document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.dataset.theme === 'dark'; }
 
@@ -36,6 +41,63 @@ export function MarkdownBody({ content, resourceAddress, useResource, useTheme }
       React.createElement('button', { type: 'button', onClick: () => setSource(!source), 'aria-pressed': source }, source ? '阅读文档' : '查看源码')),
     source ? React.createElement('pre', { className: 'mds-raw-document' }, content.text)
       : React.createElement('div', { ref: root, 'data-document-markdown': true, 'data-mds-root': true }));
+}
+
+/**
+ * HOC layer for language-tagged chat fences. Streaming fences keep DSH's code
+ * block; settled Mermaid, latex/tex math, and any SVG document become cards.
+ * Everything else returns the original children unchanged.
+ */
+export function MarkdownFenceLayer({ lang, code, streaming, meta, children, useTheme }) {
+  const dark = typeof useTheme === 'function'
+    ? useTheme(snapshot => snapshot?.active?.colorScheme === 'dark')
+    : false;
+  const hostRef = useRef(null);
+  const text = String(code ?? '');
+  const trimmed = text.trim();
+  const kind = !streaming && trimmed !== ''
+    ? (FENCE_KEYS.slice(0, 3).includes(lang) ? 'mermaid'
+      : FENCE_KEYS.slice(3).includes(lang) ? 'math'
+        : /^\s*<svg[\s>]/i.test(text) ? 'widget' : null)
+    : null;
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || kind === null) return;
+    const controller = new AbortController();
+    let dispose;
+    let card = null;
+    if (kind === 'mermaid') {
+      const result = createMermaidCard(text, dark, controller.signal);
+      card = result.card;
+      dispose = result.dispose;
+    } else if (kind === 'math') {
+      card = createMathCard(text, controller.signal);
+    } else {
+      card = createSvgWidgetCard(text, { title: meta || '', ownerSignal: controller.signal });
+    }
+    if (card) {
+      host.replaceChildren(card);
+      if (kind === 'widget') ensureSvgTextContrast(card.querySelector('.mds-widget-body svg'));
+    }
+    return () => {
+      controller.abort();
+      dispose?.();
+      host.replaceChildren();
+    };
+  }, [kind, text, dark, meta]);
+  if (kind === null) return children;
+  return React.createElement('div', { className: 'mds-chat-fence', ref: hostRef });
+}
+
+export function registerFenceLayers(ctx) {
+  const register = (key) => ctx.slots.inject('conversation.chat.markdown.fence', () =>
+    ctx.slots.register({
+      name: 'conversation.chat.markdown.fence',
+      id: FENCE_HOC_ID,
+      ...(key === undefined ? {} : { key }),
+    }, MarkdownFenceLayer));
+  for (const key of FENCE_KEYS) register(key);
+  register(undefined);
 }
 
 export function apply(ctx) {
@@ -78,4 +140,5 @@ export function apply(ctx) {
   ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register({
     name: 'sidebar.right.tab.document', key: MD_STUDIO_MARKDOWN_ID,
   }, MarkdownBody));
+  registerFenceLayers(ctx);
 }
