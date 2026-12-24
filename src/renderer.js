@@ -875,7 +875,8 @@ export function watchMermaid(target, { getDark = () => false } = {}) {
       if (isSvgSource(source)) { entry.wrapper = widgetCardFromCode(code, block); if (entry.wrapper) return; }
       if (isMathCodeBlock(code)) { entry.wrapper = mathCardFromCode(code, block); if (entry.wrapper) return; }
       if (!isMermaidCodeBlock(code)) { disposeChat(code); return; }
-      const diagram = diagramCard(block, getDark(), chatSignal.signal);
+      // The wrapper includes DSH's toolbar/banner text; render only the code body.
+      const diagram = createMermaidCard(source, getDark(), chatSignal.signal, block);
       entry.wrapper = diagram.card;
       entry.renderPromise = diagram.done;
       entry.disposeDiagram = diagram.dispose;

@@ -83,7 +83,9 @@ const registration = await page.evaluate(() => {
     block.className = 'md-code-block';
     const banner = document.createElement('div');
     banner.className = 'banner';
-    banner.textContent = lang || '';
+    // DSH's CodeBlock banner contains the language/code label and copy/wrap
+    // controls; the observer must never feed this text into the renderer.
+    banner.textContent = 'Code 复制 换行' + (lang ? ' ' + lang : '');
     const content = document.createElement('div');
     content.setAttribute('data-code-block-content', '');
     const pre = document.createElement('pre');
