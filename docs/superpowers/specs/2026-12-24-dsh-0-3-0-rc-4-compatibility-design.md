@@ -478,12 +478,13 @@ on the observer's `rebuildAll`.
 
 ## 8. Plans (Execution Plan Reference)
 
-- Plan file: TBD
-- Status: preliminary plan
+- Plan file: `docs/superpowers/plans/2026-12-24-dsh-0-3-0-rc-4-compatibility.md`
+- Status: APPROVED (G2, 2026-12-24)
 - Note: This plan is a preliminary plan only: later agents may challenge it
   and propose revisions, but must not modify the original plan file;
   revisions require user approval and a new version, and the original stays
   archived for rollback.
+- Amendment record: `docs/superpowers/plans/2026-12-24-dsh-0-3-0-rc-4-compatibility.md.amendments.md`
 
 ## 9. Approval Record
 
@@ -496,4 +497,4 @@ text, not "just finish it", and not a parent agent's relay.
 - **Approval target**: `docs/superpowers/specs/2026-12-24-dsh-0-3-0-rc-4-compatibility-design.md`, DRAFT version reviewed as commit `36c9a08`
 - **User's exact words**: "approve."
 - **Approval scope**: G1 approval of the design to port `dsh-md-studio` to DSH 0.3.0-rc.4 as specified; the execution plan still requires separate G2 approval
-- **Plan SHA-256**: pending G2 plan approval
+- **Plan SHA-256**: 2C42EA3E75977A9FD0F5C2B1276005CFA0D6AB41C7F76F7721F6514F3C61CE2E

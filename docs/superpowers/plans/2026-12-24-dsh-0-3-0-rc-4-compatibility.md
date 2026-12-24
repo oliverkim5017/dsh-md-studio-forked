@@ -1,9 +1,9 @@
 # dsh-md-studio DSH 0.3.0-rc.4 Compatibility Implementation Plan
 
-> **Status**: DRAFT
+> **Status**: APPROVED
 > **Spec**: `docs/superpowers/specs/2026-12-24-dsh-0-3-0-rc-4-compatibility-design.md`
-> **Approved by**: pending — user must approve this plan file (G2)
-> **Plan SHA-256**: pending approval
+> **Approved by**: user at 2026-12-24, exact words: "approve for your plan"
+> **Plan SHA-256**: 2C42EA3E75977A9FD0F5C2B1276005CFA0D6AB41C7F76F7721F6514F3C61CE2E
 > **Immutability**: After approval, no byte of this file may change. Challenges go to `docs/superpowers/plans/2026-12-24-dsh-0-3-0-rc-4-compatibility.md.amendments.md`; after user approval, save a revision as `<plan>-v2.md` and keep the original. Immutability protects the audit trail, not the truth of every line: a claim about existing code or schema that the repo or database contradicts is ruled on evidence and registered in amendments.
 > **Amendments**: `docs/superpowers/plans/2026-12-24-dsh-0-3-0-rc-4-compatibility.md.amendments.md`
 > **Current version**: v1
