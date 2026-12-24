@@ -5,27 +5,17 @@ import katexCss from 'katex/dist/katex.min.css';
 import highlightCss from 'highlight.js/styles/github-dark.css';
 
 export const name = 'dsh-md-studio';
-// NOTE: do NOT declare 'sidebarRight' here. Third-party packages that declare it
-// can get stuck in the loader's waitingFor state (service never resolves outside
-// the built-in UI packages), which prevents the whole plugin from activating —
-// observed as chat Mermaid/SVG rendering silently dying in the real GUI (v1.3.6/1.3.7).
-export const inject = ['slots'];
-const MARKDOWN_KEY = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown';
+export const inject = ['slots', 'documentPreviews', 'theme'];
+export const MD_STUDIO_MARKDOWN_ID = 'dsh-md-studio/markdown';
 
 function darkMode() { return document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.dataset.theme === 'dark'; }
 
-export function MarkdownBody({ content, resourceAddress, useResource }) {
+export function MarkdownBody({ content, resourceAddress, useResource, useTheme }) {
   const resource = useResource(resourceAddress);
   const absolutePath = resource.value?.absolutePath;
   const root = useRef(null);
-  const [dark, setDark] = useState(darkMode);
+  const dark = useTheme(snapshot => snapshot?.active?.colorScheme === 'dark');
   const [source, setSource] = useState(false);
-  useEffect(() => {
-    const observer = new MutationObserver(() => setDark(darkMode()));
-    observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
   useEffect(() => {
     if (!root.current || source || content.kind !== 'text') return;
     root.current.dataset.state = 'rendering';
@@ -74,8 +64,18 @@ export function apply(ctx) {
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => { themeObserver.disconnect(); watcher.dispose(); };
   }, 'Markdown Studio: chat mermaid renderer');
-  // This is DSH's native document body, not a second side panel or a turnTail override.
+  // DSH 0.3 selects document renderers through ctx.documentPreviews; extension
+  // implementations outrank the builtin Markdown registration. The body slot
+  // key must equal the definition id.
+  ctx.effect(() => ctx.documentPreviews.register({
+    id: MD_STUDIO_MARKDOWN_ID,
+    extensions: ['md', 'markdown'],
+    priority: 'extension',
+    title: () => 'Markdown Studio',
+    loading: 'text-pages',
+    wrap: false,
+  }), 'Markdown Studio: markdown preview definition');
   ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register({
-    name: 'sidebar.right.tab.document', key: MARKDOWN_KEY, priority: -100,
+    name: 'sidebar.right.tab.document', key: MD_STUDIO_MARKDOWN_ID,
   }, MarkdownBody));
 }

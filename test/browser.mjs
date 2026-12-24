@@ -71,7 +71,9 @@ await page.addScriptTag({path: resolve(root, 'lib/client.js')});
 const registration = await page.evaluate(() => {
   const mod = window.__registration.factory(spec => { if (spec === 'react') return window.__testReact; throw new Error('Undeclared module '+spec); });
   window.__effects = [];
-  window.__slot = null;
+  window.__docDefinitions = [];
+  window.__slotRegs = [];
+  window.__colorScheme = 'light';
   window.__chat = document.createElement('div');
   window.__chat.id = 'initial-chat';
   window.__chat.style.width = '420px';
@@ -79,19 +81,45 @@ const registration = await page.evaluate(() => {
   preexisting.innerHTML = '<pre><code>flowchart LR\n A[挂载前已存在] --> B[也会被渲染]</code></pre>';
   window.__chat.appendChild(preexisting);
   document.body.appendChild(window.__chat);
-  const ctx = { get(name) { return name === 'sidebarRight' ? { openResource: url => { window.__opened = url; } } : undefined; }, effect(fn) { const d = fn(); if (typeof d === 'function') window.__effects.push(d); return d; }, slots: {
-    inject(name, fn) { if (name !== 'sidebar.right.tab.document') throw new Error('Wrong slot '+name); const d = fn(); window.__effects.push(d); return d; },
-    register(options, component) { window.__slot = {options,component}; return () => { window.__slot = null; }; }
-  }};
+  const ctx = {
+    get(name) { return name === 'sidebarRight' ? { openResource: url => { window.__opened = url; } } : undefined; },
+    effect(fn) { const d = fn(); if (typeof d === 'function') window.__effects.push(d); return d; },
+    documentPreviews: {
+      register(definition) {
+        window.__docDefinitions.push(definition);
+        const dispose = () => { const i = window.__docDefinitions.indexOf(definition); if (i >= 0) window.__docDefinitions.splice(i, 1); };
+        return dispose;
+      },
+    },
+    slots: {
+      inject(name, fn) { if (typeof name !== 'string') throw new Error('Wrong slot ' + name); const d = fn(); if (typeof d === 'function') window.__effects.push(d); return d; },
+      register(options, component) {
+        const reg = { options, component };
+        window.__slotRegs.push(reg);
+        return () => { const i = window.__slotRegs.indexOf(reg); if (i >= 0) window.__slotRegs.splice(i, 1); };
+      },
+    },
+  };
   mod.apply(ctx);
+  window.__slot = window.__slotRegs.find(r => r.options.name === 'sidebar.right.tab.document') || null;
+  if (!window.__slot) throw new Error('document preview body was not registered');
   window.__root = window.__testCreateRoot(document.querySelector('#preview'));
   window.__render = (text, eof = true) => window.__root.render(window.__testReact.createElement(window.__slot.component, {
-    content: {kind:'text', text, pages:[], eof}, resourceAddress:'dsh-resource://file/session/test-session/demo.md', useResource: () => ({value:{absolutePath:'D:/demo.md'}})
+    content: {kind:'text', text, pages:[], eof}, resourceAddress:'dsh-resource://file/session/test-session/demo.md',
+    useResource: () => ({value:{absolutePath:'D:/demo.md'}}),
+    useTheme: selector => selector({ active: { colorScheme: window.__colorScheme } }),
   }));
   return { id: window.__registration.id, options: window.__slot.options, status: window.__dshMdStudio };
 });
 assert.equal(registration.id, 'dsh-md-studio');
-assert.equal(registration.options.key, '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown');
+const docDefinitions = await page.evaluate(() => window.__docDefinitions.map(({ title, ...rest }) => ({ ...rest, title: title() })));
+assert.deepEqual(docDefinitions, [{
+  id: 'dsh-md-studio/markdown', extensions: ['md', 'markdown'], priority: 'extension',
+  title: 'Markdown Studio', loading: 'text-pages', wrap: false,
+}]);
+assert.equal(registration.options.name, 'sidebar.right.tab.document');
+assert.equal(registration.options.key, 'dsh-md-studio/markdown');
+assert.equal(await page.evaluate(() => window.__slotRegs.some(r => r.options.key === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown')), false, 'must not shadow the builtin markdown key');
 const sample = `# 原生右侧 Markdown 预览验证\n\n[相对链接](docs/other.md#L2)\n\n| 项目 | 状态 |\n|---|---|\n| 离线图表 | 是 |\n\n- [x] 已完成\n- [ ] 待完成\n\n脚注示例[^one]\n\n[^one]: 说明正文\n\n质能关系 $E=mc^2$。\n\n$$\ne^{i\\pi}+1=0\n$$\n\n\`\`\`js\nconst answer = 42;\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n A[打开文件] --> B[右侧预览] --> C[本地渲染]\n\`\`\`\n\n\`\`\`mermaid\nsequenceDiagram\n 用户->>DSH: 打开 Markdown\n DSH-->>用户: 显示图表\n\`\`\`\n\n\`\`\`mermaid\ngantt\n title 验证计划\n dateFormat YYYY-MM-DD\n section 验证\n 渲染 :done, a1, 2026-10-08, 1d\n\`\`\`\n\n\`\`\`mermaid\npie title 能力\n "文档" : 60\n "图表" : 40\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n W2[Codex / Claude Code / KimiCode / OpenCode (ACP)] --> W1[DSH Native]\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n A[事实层<br/>每次唤醒采样] --> B[分类层<br/>TcpFailed 只留"关联在+拒连/超时"]\n\`\`\`\n`;
 await page.evaluate(text => window.__render(text), sample);
 await page.waitForSelector('.mds-document[data-state="ready"]', {timeout:60000});
@@ -139,13 +167,17 @@ const exportedSvg = await readFile(resolve(root, 'test/artifacts/diagram.svg'), 
 assert.match(exportedSvg, /<svg[^>]+width="\d+(?:\.\d+)?"/, 'downloaded SVG should carry a standalone intrinsic width');
 assert.doesNotMatch(exportedSvg, /data-mds-(?:canvas-width|fit-width)/, 'download must not contain renderer-only sizing metadata');
 await page.screenshot({path:resolve(root,'test/artifacts/native-preview-light.png'),fullPage:true});
+const diagramsBeforeDark = await page.evaluate(() => window.__dshMdStudio.diagrams);
 await page.evaluate(() => {
+  window.__colorScheme = 'dark';
   document.body.style.background = '#17191d';
   document.body.style.setProperty('--dsw-alias-label-primary', '#e6edf3');
   document.body.style.setProperty('--dsw-alias-bg-layer-2', '#24282f');
   document.body.setAttribute('data-ds-dark-theme','');
 });
-await page.waitForFunction(() => window.__dshMdStudio.diagrams >= 10);
+await page.evaluate(text => window.__render(text), sample);
+await page.waitForFunction(n => window.__dshMdStudio.diagrams >= n
+  && document.querySelectorAll('[data-mds-root] .mds-diagram[data-state="ok"] svg').length === 6, diagramsBeforeDark + 6);
 await page.screenshot({path:resolve(root,'test/artifacts/native-preview-dark.png'),fullPage:true});
 await page.getByRole('button', {name:'查看源码',exact:true}).click();
 assert.ok((await page.locator('.mds-raw-document').textContent()).includes('flowchart LR'));
@@ -386,6 +418,8 @@ assert.ok((await page.locator('.mds-diagram').count()) < chatCardsBefore, 'chat 
 const status = await page.evaluate(() => ({...window.__dshMdStudio}));
 await page.evaluate(() => { window.__root.unmount(); window.__effects.reverse().forEach(d=>d?.()); });
 assert.equal(await page.locator('style[data-plugin="dsh-md-studio"]').count(), 0);
+assert.equal(await page.evaluate(() => window.__docDefinitions.length), 0, 'document preview definition must be disposed');
+assert.equal(await page.evaluate(() => window.__slotRegs.some(r => r.options.name === 'sidebar.right.tab.document')), false, 'document preview body must be disposed');
 assert.equal(errors.length, 0, JSON.stringify(errors));
 assert.equal(network.length, 0, 'Renderer should make zero network requests: '+JSON.stringify(network));
 const result = {passed:true,browser:await browser.version(),nativeSlot:registration.options.key,svgDiagrams:6,externalRequests:network.length,pageErrors:errors.length,checks:['GFM table','task lists','footnotes','inline and block KaTeX','syntax highlight','four Mermaid types','mermaid syntax auto-repair','mermaid bare-quote auto-repair','source toggle','fullscreen','SVG download','dark theme rerender','invalid diagram isolation','HTML sanitization','file switching','plugin disposal','chat mermaid rendering','chat streaming stability','chat no-double-render','chat bare-svg widget','plain code untouched','chat theme rebuild','doc mds-diagram widget','doc bare-svg widget','chat disposal'],status};
