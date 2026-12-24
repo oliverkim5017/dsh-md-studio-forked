@@ -1,150 +1,100 @@
-# dsh-md-studio v1.3.14 — DSH 0.2.2-rc.5 Compatibility Verification
+# dsh-md-studio v1.4.0 — DSH 0.3.0-rc.4 Compatibility Verification
 
-**Date**: 2026-11-21  
-**Plugin Version**: 1.3.14  
-**DSH Kernel**: 0.2.2-rc.5（实测安装版本，`dsh --version`）  
-**Declared Support**: `>=0.2.2-rc.5 <0.3.0-0`
+- **Date**: 2026-12-24
+- **Plugin version**: 1.4.0
+- **Fork**: `https://github.com/oliverkim5017/dsh-md-studio-forked`
+- **Upstream**: `https://github.com/BioAIEvolu/dsh-md-studio` (MIT, original author BioAIEvolu)
+- **DSH kernel verified**: `0.3.0-rc.4` (installed Desktop runtime and disposable Web profile)
+- **Declared support**: `>=0.3.0-rc.4 <0.4.0-0`
 
-## Version Range Policy
+## Version range policy
 
-本插件只声明**实际验证过的内核下限**：`0.2.2-rc.5`。
+The fork only declares the kernel line it was actually ported to and tested
+against. It uses DSH 0.3-only extension points (`ctx.documentPreviews` and the
+`conversation.chat.markdown.fence` hoc slot), so the old DSH 0.2.x range was
+removed instead of being advertised falsely.
 
-- ✅ 声明最低版本 = 实测验证版本，两者一致
-- ❌ 不再声称支持 `0.2.0-rc.2` / `0.2.2-rc.3` / `0.2.2-rc.4` —— 这些版本从未验证，此前的下限声明夸大了兼容范围
-- 更低的内核版本属于「未验证」，不承诺可用；如在这些版本上遇到问题，欢迎提 issue
+| DSH version | dsh-md-studio 1.4.0 | Notes |
+|---|---|---|
+| 0.2.2-rc.5 and earlier 0.2.x | Not supported | Pre-0.3 document/chat APIs; use upstream 1.3.17 |
+| 0.3.0-rc.4 | Verified | Installed-source review, offline browser suite, and disposable-profile Web UI check |
+| Other 0.3.x releases | Not advertised | Re-validate when a new 0.3 pre-release changes client slots |
 
-## Version Range Validation
+## Breaking changes adapted
 
-✅ **DSH 0.2.2-rc.5 is the declared and verified baseline**
+- **Right-sidebar document previews.** DSH 0.3 selects document renderers via
+  `ctx.documentPreviews.register`. Markdown Studio now registers its own
+  implementation (`dsh-md-studio/markdown`, `extensions: ['md', 'markdown']`,
+  `priority: 'extension'`, `loading: 'text-pages'`, `wrap: false`) and
+  registers `MarkdownBody` in `sidebar.right.tab.document` under the same id.
+  It no longer shadows the builtin Markdown key.
+- **Chat fences.** Language-tagged fences are handled through the official
+  `conversation.chat.markdown.fence` hoc slot. One component is registered
+  under hoc id `dsh-md-studio/fence` for exact keys `mermaid`, `mmd`,
+  `mermaidjs`, `latex`, `tex`, plus one wildcard for language-tagged SVG
+  documents (`mds-diagram`, `svg`, `xml`, and any other language whose body is
+  an SVG document). Streaming fences return DSH's default `children`; settled
+  fences become Markdown Studio cards. DSH's builtin `math`, `diff`, and
+  `patch` layers are passed through.
+- **Unlabeled fences.** Fences without a language do not reach `renderCode`;
+  the retained MutationObserver is narrowed to them, excludes
+  `[data-slot="conversation.chat.markdown.fence"]`, and now moves the whole
+  DSH 0.3 `.md-code-block` wrapper (banner + content) into the card and
+  restores it on disposal.
+- **React 19 and theme.** The client peer/dev baseline is React `19.3.1`
+  (`react` remains external). Slot components read `useTheme(snapshot =>
+  snapshot.active.colorScheme === 'dark')`; the private document theme
+  observer was removed.
+- **Host half.** The runtime asset route, diagram system-prompt section, and
+  `ctx.skills.registerProvider` bundled skill continue to use unchanged DSH
+  0.3 APIs.
 
-- Minimum: 0.2.2-rc.5
-- Verified: 0.2.2-rc.5
-- Maximum: < 0.3.0-0
+## Verification results
 
-## Test Suite Results
+Commands were run on Windows with Node `v22.17.0`, pnpm `11.28.6`, and
+Playwright-core driving Microsoft Edge `159.0.4402.78`:
 
-**Environment**: DSH 0.2.2-rc.5, desktop profile, Windows
+| Check | Result |
+|---|---|
+| `pnpm install --ignore-scripts --frozen-lockfile` | exit 0 (local Node below the package engine floor produces a warning; build/tests use Node 22.17) |
+| `node scripts/build.mjs` | exit 0 |
+| `node test/browser.mjs` | exit 0; `passed: true`, `pageErrors: 0`, `externalRequests: 0`; 39 diagrams and 15 widgets rendered in the offline Chromium run |
+| `node test/runtime-route.mjs` | exit 0; 7/7 route-security checks |
+| `node test/host-skills.mjs` | exit 0; `HOST SKILLS 8/8 passed` |
+| `node skills/mds-diagram-design/scripts/check-svg-contrast.mjs --self-test` | exit 0; bad examples rejected, good palette accepted |
+| Disposable-profile DSH Web UI check | `dsh plugin --profile web add <workspace>` linked `dsh-md-studio 1.4.0` into a fresh temp `DSH_HOME`; `window.__DSH_BOOT__.entries` served `dsh-md-studio` with `inject` including `@deepseek-ai/dsh-client-ui-sidebar-documentpreview` + `@deepseek-ai/dsh-client-ui-theme`; opened a temp workspace `smoke.md` (copy of `docs/demo.md`), observed `.mds-native` = 1, `[data-mds-root]` = 1, and 4 Mermaid diagrams `data-state="ok"` with SVG; zero page/console errors |
 
-All test scenarios passed:
+The browser suite covers the document registry contract (`id`, `extensions`,
+`priority`, `loading`, `wrap`, matching slot key, disposal), `useTheme`
+light/dark rerender, chat hoc registration and streaming/settled behavior for
+Mermaid, `latex`/`tex`, language-tagged SVG widgets and pass-through (plain
+code, `math`, `diff`), the new `.md-code-block` unlabeled observer path and
+slot exclusion, plus existing GFM/Mermaid/KaTeX/highlighting/XSS/no-network/
+download/disposal checks.
 
-### Rendering Tests
-- ✅ Mermaid diagram rendering (40 diagrams)
-- ✅ SVG widget creation (5 widgets)
-- ✅ Document preview (9 documents)
-- ✅ Syntax auto-repair (4 repaired)
-- ✅ HTML sanitization
-- ✅ Invalid diagram isolation
+### Unverified or limited
 
-### Chat Integration Tests
-- ✅ Chat mermaid rendering
-- ✅ Chat streaming stability
-- ✅ Chat no-double-render
-- ✅ Chat bare-svg widget
-- ✅ Plain code untouched
-- ✅ Chat theme rebuild
-- ✅ Chat disposal
+- The disposable Web profile was not driven into a live chat turn because a
+  chat turn needs a model account/API key. Chat hoc layers are verified by the
+  React 19 browser test and against the installed DSH 0.3.0-rc.4 source
+  contract; a real chat message in the Desktop GUI remains a manual check.
+- Later 0.3.x pre-releases are not claimed. Re-run the suite and update this
+  report when DSH changes client slot APIs again.
+- The user's existing desktop profile was not modified by verification; only
+  a disposable temp `DSH_HOME` was used and removed.
 
-### UI Features
-- ✅ Source toggle
-- ✅ Fullscreen mode
-- ✅ SVG download
-- ✅ Dark theme rerender
-- ✅ File switching
-- ✅ Plugin disposal
+## Upgrade path
 
-### Documentation Rendering
-- ✅ Doc mds-diagram widget
-- ✅ Doc bare-svg widget
+Install the fork into a DSH `0.3.0-rc.4` profile:
 
-### v1.3.13+ Additions (re-verified on DSH 0.2.2-rc.5, 2026-11-21)
-- ✅ SVG text contrast guard: 5 fixtures (group inheritance / no fill / white-on-pastel / white-on-dark kept / canvas text) all ≥4.5:1
-- ✅ Runtime route security: same-origin 200, cross-site 403, path traversal 404, non-GET/HEAD 405, HEAD without body
-- ✅ Diagram contrast checker `check-svg-contrast.mjs` self-test (bad fixtures rejected, palette fixtures accepted)
-
-## Real GUI Validation (session-3822c978)
-
-**Test Date**: 2026-11-19  
-**DSH Version**: 0.2.2-rc.5
-
-### SVG Architecture Diagrams
-- ✅ DSH-AIOS dual-loop architecture (1120×800)
-- ✅ Complete rendering with title, legend, controls
-- ✅ Height auto-adapt without truncation
-- ✅ Light/dark theme support
-
-### Math Formula Rendering
-- ✅ Inline formulas: $E=mc^2$, $a^2+b^2=c^2$
-- ✅ Block formulas: quadratic formula, matrices, Maxwell equations
-- ✅ Special delimiters: `\(...\)` and `\[...\]`
-- ✅ False-positive prevention: $5, $10, $HOME not rendered as formulas
-
-### Mermaid Diagrams
-- ✅ Flowcharts, sequence diagrams
-- ✅ Syntax auto-repair
-- ✅ Widget controls (fit width, fullscreen, download)
-
-## Breaking Changes Check
-
-**No breaking changes detected** between DSH 0.2.2-rc.3 (development reference) and 0.2.2-rc.5 (verified baseline):
-
-- Plugin activation mechanism: ✅ Compatible
-- Client injection lifecycle: ✅ Compatible
-- File preview slot: ✅ Compatible
-- Chat message DOM structure: ✅ Compatible
-- Theme variables: ✅ Compatible
-- HMR (Hot Module Reload): ✅ Compatible
-
-## Plugin Manager Status
-
-```json
-{
-  "entryId": "include:md-studio",
-  "moduleName": "dsh-md-studio",
-  "enabled": true,
-  "fiberPhase": "active"
-}
+```sh
+dsh plugin --profile desktop add github:oliverkim5017/dsh-md-studio-forked
 ```
 
-## Conclusion
-
-✅ **dsh-md-studio v1.3.14 is fully compatible with DSH 0.2.2-rc.5**
-
-All features work as expected:
-- File preview rendering
-- Chat-side rendering
-- Mermaid diagrams
-- Hand-drawn SVG (mds-diagram)
-- KaTeX math formulas
-- GFM tables, syntax highlighting
-
-No code changes required for rc.5 support.
-
-## Upgrade Path
-
-Users on DSH 0.2.2-rc.5 can safely install or upgrade to dsh-md-studio v1.3.14:
-
-```bash
-# Install
-npm install -g dsh-md-studio@1.3.14
-
-# Or via DSH plugin manager
-dsh plugin add dsh-md-studio
-```
-
-After installation, **restart DSH completely** (not just refresh) to activate the plugin.
-
-## Version Support Matrix
-
-| DSH Version | dsh-md-studio 1.3.14 | Notes |
-|-------------|----------------------|-------|
-| 0.2.0-rc.2  | ❌ Not advertised | Never verified — previous lower bound claimed unverified support |
-| 0.2.0-rc.3  | ❌ Not advertised | Never verified |
-| 0.2.1       | ❌ Not advertised | Never verified |
-| 0.2.2-rc.3  | ❌ Not advertised | Development reference only, not a verified baseline |
-| 0.2.2-rc.4  | ❌ Not advertised | Never verified |
-| 0.2.2-rc.5  | ✅ Verified | Declared minimum, re-tested 2026-11-21 on v1.3.14 |
-| 0.3.0+      | ❌ Not supported | Breaking changes expected |
+Restart DSH Desktop completely after installation. The fork has not been
+published to npm or a plugin market index by this work.
 
 ---
 
-**Next Review**: When DSH 0.3.0 is released, re-validate compatibility and update engines declaration if needed.
+**Next review**: when DSH 0.4.0 or another 0.3 pre-release changes client
+slots/document previews.

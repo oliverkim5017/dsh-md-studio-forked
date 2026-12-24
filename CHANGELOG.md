@@ -2,6 +2,18 @@
 
 本项目所有显著变更都记录在此文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循语义化版本。
 
+## [1.4.0] - 2026-12-24
+
+### 变更（DSH 0.3.0-rc.4 兼容分叉）
+
+- **适配 DSH 0.3.0-rc.4**：`engines.dsh` 改为 `>=0.3.0-rc.4 <0.4.0-0`，移除旧的 0.2.x 声明；版本号升到 `1.4.0`。
+- **右侧 Markdown 预览改走官方 `ctx.documentPreviews` 注册表**：以 `dsh-md-studio/markdown` 独立实现（`extensions: ['md','markdown']`、`priority: 'extension'`、`loading: 'text-pages'`）注册，并在 `sidebar.right.tab.document` 插槽提供同 key 的渲染体；不再遮蔽内置 Markdown key。
+- **对话中带语言围栏改走官方 `conversation.chat.markdown.fence` hoc 插槽**：同一 hoc id 注册 `mermaid`/`mmd`/`mermaidjs`、`latex`/`tex` 精确 key 以及覆盖语言标记 SVG 文档（`mds-diagram`、`svg` 等）的通配层；流式期间回退为 DSH 默认代码块，落定后再渲染卡片；内置 `math`/`diff`/`patch` 层透传。
+- **保留并收窄无语言围栏观察器**：排除 `[data-slot="conversation.chat.markdown.fence"]` 内的带语言围栏；适配 DSH 0.3 的 `.md-code-block` 包装层，整体隐藏并托管源码块，销毁/流式重写时原样还回 React 管理的 DOM。
+- **React 19 与主题**：peer/dev 基线改为 React `19.3.1`；槽位组件通过 `useTheme` 读取明暗主题，文档组件不再监听 DOM 主题属性。
+- **测试**：`test/browser.mjs` 改用 DSH 0.3 的注册表/插槽契约与 React 19 运行时，新增文档注册、`useTheme`、聊天 hoc 分层、通配 SVG widget、`latex`/`tex`、回退与 `.md-code-block` 观察器/GC 断言；另在可丢弃 DSH profile 的真实 Web UI 中验证右侧预览。
+- **Fork 元数据**：仓库/主页/缺陷地址指向 `oliverkim5017/dsh-md-studio-forked`；主机侧运行时路由、图表系统提示和内置 skill provider 行为保持不变。
+
 ## [1.3.17] - 2026-12-10
 
 ### 变更

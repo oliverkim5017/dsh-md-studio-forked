@@ -6,6 +6,8 @@
 
 The rendering engine ships with the plugin — **fully offline** · no document changes needed · disable to restore the stock renderer
 
+> **Fork notice**: this repository is the [oliverkim5017/dsh-md-studio-forked](https://github.com/oliverkim5017/dsh-md-studio-forked) compatibility fork for **DSH 0.3.0-rc.4** (`engines.dsh: >=0.3.0-rc.4 <0.4.0-0`). DSH 0.2.x is no longer supported. The original project was created by [BioAIEvolu](https://github.com/BioAIEvolu/dsh-md-studio); MIT license and attribution are retained.
+
 [![CI](https://github.com/BioAIEvolu/dsh-md-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/BioAIEvolu/dsh-md-studio/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dsh-md-studio)](https://www.npmjs.com/package/dsh-md-studio)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-md-studio)](https://www.npmjs.com/package/dsh-md-studio)
@@ -14,7 +16,7 @@ The rendering engine ships with the plugin — **fully offline** · no document 
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 [![GitHub release](https://img.shields.io/github/v/release/BioAIEvolu/dsh-md-studio)](https://github.com/BioAIEvolu/dsh-md-studio/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2.2--rc.5-blue)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.4-blue)](https://github.com/deepseek-ai/deepseek-harness)
 [![中文文档](https://img.shields.io/badge/docs-中文-green)](README.md)
 [![Issues](https://img.shields.io/github/issues/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/issues)
 [![Discussions](https://img.shields.io/github/discussions/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/discussions)
@@ -58,13 +60,13 @@ DeepSeek Harness's right-sidebar preview is great — except ` ```mermaid ` bloc
 
 ## 🚀 Install
 
-> Requires DeepSeek Harness `0.2.2-rc.5+` (validated on 0.2.2-rc.5; see [Compatibility](#️-compatibility))
+> Requires DeepSeek Harness `0.3.0-rc.4` (validated on 0.3.0-rc.4; see [Compatibility](#️-compatibility))
 
 **Option 1 · In-app plugin market (dshmarket)** — search `dsh-md-studio`.
 
 **Option 2 · CLI from GitHub**
 ```sh
-dsh plugin --profile desktop add github:BioAIEvolu/dsh-md-studio
+dsh plugin --profile desktop add github:oliverkim5017/dsh-md-studio-forked
 ```
 
 **Option 3 · CLI from npm (once published)**
@@ -86,7 +88,7 @@ Try [docs/demo.md](docs/demo.md) — a document covering every feature.
 
 ## 🧠 How it works
 
-No DOM scanning, no floating panel: the plugin registers on DSH's **official document-preview slot** and takes over the official Markdown key with higher priority.
+No document DOM scanning and no floating panel: the plugin registers an extension-priority Markdown renderer through DSH 0.3's `ctx.documentPreviews` registry and provides its body in the official `sidebar.right.tab.document` slot. Language-tagged chat fences (`mermaid`, `latex`/`tex`, `mds-diagram` and SVG documents) use the official `conversation.chat.markdown.fence` hoc slot; only fences without a language use the fallback observer.
 
 ```mermaid
 flowchart LR
@@ -110,7 +112,7 @@ File reading, paging, reload and lifecycle remain DSH's job — the plugin only 
 
 ## ⚠️ Compatibility
 
-- Built for **DSH `0.2.2-rc.5`** (validated on 0.2.2-rc.5) (`engines.dsh: >=0.2.2-rc.5 <0.3.0-0`); other versions unverified — open an issue if the slot API changes
+- Built for **DSH `0.3.0-rc.4`** (validated on 0.3.0-rc.4, including a disposable-profile real Web UI check) (`engines.dsh: >=0.3.0-rc.4 <0.4.0-0`); DSH 0.2.x is not supported
 - Limits: 2M chars per document, 50k chars / 2000 lines / 2000 edges per diagram
 - Sanitized Mermaid output: diagram interactions and external references are disabled
 

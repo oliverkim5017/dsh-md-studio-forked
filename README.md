@@ -8,6 +8,8 @@ DSH 最完整的 Markdown 渲染插件。接管右侧文件预览 + 对话消息
 
 渲染引擎随插件内置，**完全离线可用** · 无需改动你的文档 · 停用即恢复官方渲染器
 
+> **Fork 说明**：本仓库是 [oliverkim5017/dsh-md-studio-forked](https://github.com/oliverkim5017/dsh-md-studio-forked) 维护的兼容分支，已适配 **DSH 0.3.0-rc.4**（`engines.dsh: >=0.3.0-rc.4 <0.4.0-0`），不再支持 DSH 0.2.x。原项目由 [BioAIEvolu](https://github.com/BioAIEvolu/dsh-md-studio) 创建，MIT 许可与署名保留。
+
 [![CI](https://github.com/BioAIEvolu/dsh-md-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/BioAIEvolu/dsh-md-studio/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dsh-md-studio)](https://www.npmjs.com/package/dsh-md-studio)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-md-studio)](https://www.npmjs.com/package/dsh-md-studio)
@@ -16,7 +18,7 @@ DSH 最完整的 Markdown 渲染插件。接管右侧文件预览 + 对话消息
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 [![GitHub release](https://img.shields.io/github/v/release/BioAIEvolu/dsh-md-studio)](https://github.com/BioAIEvolu/dsh-md-studio/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2.2--rc.5-blue)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.4-blue)](https://github.com/deepseek-ai/deepseek-harness)
 [![English](https://img.shields.io/badge/docs-English-green)](README.en.md)
 [![Issues](https://img.shields.io/github/issues/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/issues)
 [![Discussions](https://img.shields.io/github/discussions/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/discussions)
@@ -76,14 +78,14 @@ DeepSeek Harness 的右侧文件预览很好用，但 **Mermaid 代码块只会�
 
 ## 🚀 安装
 
-> 需要 DeepSeek Harness `0.2.2-rc.5+`（已在 0.2.2-rc.5 验证，见 [兼容性](#️-兼容性)）
+> 需要 DeepSeek Harness `0.3.0-rc.4`（已在 0.3.0-rc.4 验证，见 [兼容性](#️-兼容性)）
 
 **方式一 · 可视化插件市场（dshmarket）**
 在 DSH 设置 → 插件 → 市场中搜索 `dsh-md-studio`。
 
 **方式二 · 命令行（GitHub）**
 ```sh
-dsh plugin --profile desktop add github:BioAIEvolu/dsh-md-studio
+dsh plugin --profile desktop add github:oliverkim5017/dsh-md-studio-forked
 ```
 
 **方式三 · 命令行（npm，发布后可用）**
@@ -107,7 +109,7 @@ dsh plugin --profile desktop add dsh-md-studio
 
 ## 🧠 工作原理
 
-不扫描页面 DOM、不开独立窗口，而是注册 DSH 文档预览的**官方扩展插槽**，以更高优先级接管官方 Markdown 渲染键：
+不扫描文档页面 DOM、不开独立窗口：通过 DSH 0.3 的 `ctx.documentPreviews` 注册扩展级 Markdown 渲染器（优先级高于内置渲染器），并在官方 `sidebar.right.tab.document` 插槽中提供渲染体。对话中带语言标记的 Mermaid、`latex`/`tex`、`mds-diagram` 与 SVG 围栏走官方 `conversation.chat.markdown.fence` hoc 插槽；仅无语言围栏由观察器兜底。
 
 ```mermaid
 flowchart LR
@@ -146,7 +148,7 @@ flowchart LR
 
 ## ⚠️ 兼容性
 
-- 适配 **DSH `0.2.2-rc.5`**（已在 0.2.2-rc.5 实测验证）（`engines.dsh: >=0.2.2-rc.5 <0.3.0-0`）；其他版本未验证，升级 DSH 后如插槽 API 变更请提 issue
+- 适配 **DSH `0.3.0-rc.4`**（已在 0.3.0-rc.4 实测验证，含可丢弃 profile 的真实 Web UI 验证）（`engines.dsh: >=0.3.0-rc.4 <0.4.0-0`）；不支持 0.2.x
 - 文档上限 200 万字符；单图 5 万字符 / 2000 行 / 2000 边
 - Mermaid 输出经净化：图表内的交互点击、外部图片引用会被禁用
 
